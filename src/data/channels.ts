@@ -230,6 +230,76 @@ export const channels: readonly Channel[] = [
     streamUrl: "https://owrcovcrpy.gpcdn.net/bpk-tv/1728/output/index.m3u8",
     category: "news",
   },
+  {
+    id: "101",
+    name: "Al Jazeera English",
+    logo: "https://i.imgur.com/7bRVpnu.png",
+    streamUrl: "https://live-hls-apps-aje-fa.getaj.net/AJE/index.m3u8",
+    category: "news",
+  },
+  {
+    id: "102",
+    name: "Al Jazeera Arabic",
+    logo: "https://i.imgur.com/7bRVpnu.png",
+    streamUrl: "https://live-hls-web-aja.getaj.net/AJA/index.m3u8",
+    category: "news",
+  },
+  {
+    id: "103",
+    name: "Al Jazeera Mubasher",
+    logo: "https://i.imgur.com/7bRVpnu.png",
+    streamUrl: "https://live-hls-web-ajm.getaj.net/AJM/index.m3u8",
+    category: "news",
+  },
+  {
+    id: "104",
+    name: "DW English",
+    logo: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/75/Deutsche_Welle_symbol_2012.svg/960px-Deutsche_Welle_symbol_2012.svg.png",
+    streamUrl: "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/master.m3u8",
+    category: "news",
+  },
+  {
+    id: "105",
+    name: "DW Arabic",
+    logo: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/75/Deutsche_Welle_symbol_2012.svg/960px-Deutsche_Welle_symbol_2012.svg.png",
+    streamUrl: "https://dwamdstream103.akamaized.net/hls/live/2015526/dwstream103/master.m3u8",
+    category: "news",
+  },
+  {
+    id: "106",
+    name: "France 24 English",
+    logo: "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/960px-France_24_logo_%282013%29.svg.png",
+    streamUrl: "https://live.france24.com/hls/live/2037218/F24_EN_HI_HLS/master_5000.m3u8",
+    category: "news",
+  },
+  {
+    id: "107",
+    name: "France 24 French",
+    logo: "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/France_24_logo_%282013%29.svg/960px-France_24_logo_%282013%29.svg.png",
+    streamUrl: "https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master_5000.m3u8",
+    category: "news",
+  },
+  {
+    id: "108",
+    name: "NHK World-Japan",
+    logo: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/NHK_World.svg/960px-NHK_World.svg.png",
+    streamUrl: "https://masterpl.hls.nhkworld.jp/hls/w/live/smarttv.m3u8",
+    category: "news",
+  },
+  {
+    id: "109",
+    name: "TRT World",
+    logo: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/TRT_World.svg/960px-TRT_World.svg.png",
+    streamUrl: "https://tv-trtworld.medya.trt.com.tr/master.m3u8",
+    category: "news",
+  },
+  {
+    id: "110",
+    name: "Bloomberg TV",
+    logo: "https://i.imgur.com/OuogLHx.png",
+    streamUrl: "https://bloomberg.com/media-manifest/streams/us.m3u8",
+    category: "news",
+  },
 
   // ── Sports ─────────────────────────────────────────────────────────────────
   {
@@ -348,6 +418,13 @@ export const channels: readonly Channel[] = [
     streamUrl: "https://andro.226503.xyz/checklist/androstreamlivebs4.m3u8",
     category: "sports",
   },
+  {
+    id: "113",
+    name: "Red Bull TV",
+    logo: "https://i.postimg.cc/8c78JM28/image.png",
+    streamUrl: "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8",
+    category: "sports",
+  },
 
   // ── Entertainment ──────────────────────────────────────────────────────────
   {
@@ -415,6 +492,20 @@ export const channels: readonly Channel[] = [
     name: "Sony Movies",
     logo: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTKRmw0TG8nelaOLgOphjuIlocQ9lj2rDOb1g&s",
     streamUrl: "https://a-cdn.klowdtv.com/live1/smc_720p/chunks.m3u8",
+    category: "entertainment",
+  },
+  {
+    id: "111",
+    name: "Al Jazeera Documentary",
+    logo: "https://i.imgur.com/7bRVpnu.png",
+    streamUrl: "https://live-hls-web-ajd.getaj.net/AJD/index.m3u8",
+    category: "entertainment",
+  },
+  {
+    id: "112",
+    name: "Arirang TV",
+    logo: "https://i.imgur.com/Asu5pE9.png",
+    streamUrl: "https://amdlive-ch01-ctnd-com.akamaized.net/arirang_1ch/smil:arirang_1ch.smil/playlist.m3u8",
     category: "entertainment",
   },
 ];

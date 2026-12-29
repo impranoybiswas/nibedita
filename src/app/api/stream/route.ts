@@ -27,25 +27,30 @@ const ALLOWED_HOSTS = [
   "cloudfront.net",
 ];
 
-/* ----------------------------
-   HOST VALIDATION
------------------------------*/
-function isAllowedHost(url: string): boolean {
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Range",
+  "Access-Control-Expose-Headers": "Content-Length, Content-Range, Content-Type",
+};
+
+function parseAndValidateUrl(rawUrl: string): URL | null {
   try {
-    const hostname = new URL(url).hostname;
-    // Check for exact match or subdomain match
-    return ALLOWED_HOSTS.some(
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    const allowed = ALLOWED_HOSTS.some(
       (h) => hostname === h || hostname.endsWith(`.${h}`),
     );
+    return allowed ? parsed : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-/* ----------------------------
-   URL RESOLVER
------------------------------*/
-function resolveUrl(url: string, base: string) {
+function resolveUrl(url: string, base: string): string {
   try {
     return new URL(url, base).toString();
   } catch {
@@ -53,124 +58,143 @@ function resolveUrl(url: string, base: string) {
   }
 }
 
-/* ----------------------------
-   M3U8 REWRITER
------------------------------*/
 function rewriteM3U8(line: string, baseUrl: string): string {
-  const trimmed = line.trim();
+  const trimmed = line.replace(/\r$/, "").trim();
 
-  // Handle URI inside tags (#EXT-X-KEY, #EXT-X-MAP)
+  if (!trimmed) return "";
+
+  // Rewrite embedded URIs inside tags (#EXT-X-KEY, #EXT-X-MAP, #EXT-X-MEDIA, etc.)
   if (trimmed.includes('URI="')) {
-    return line.replace(/URI="([^"]+)"/g, (_, uri) => {
+    return trimmed.replace(/URI="([^"]+)"/g, (_, uri: string) => {
       const abs = resolveUrl(uri, baseUrl);
       return `URI="/api/stream?url=${encodeURIComponent(abs)}"`;
     });
   }
 
-  // Skip comments
-  if (trimmed.startsWith("#")) return line;
+  // Keep comments/tags as-is
+  if (trimmed.startsWith("#")) return trimmed;
 
-  // Rewrite segment URL
-  if (trimmed.length > 0) {
-    const abs = resolveUrl(trimmed, baseUrl);
-    return `/api/stream?url=${encodeURIComponent(abs)}`;
-  }
-
-  return line;
+  // Rewrite media playlist / segment URL
+  const abs = resolveUrl(trimmed, baseUrl);
+  return `/api/stream?url=${encodeURIComponent(abs)}`;
 }
 
-/* ----------------------------
-   MAIN HANDLER
------------------------------*/
 export async function GET(req: NextRequest) {
-  const url = req.nextUrl.searchParams.get("url");
+  // searchParams.get() already decodes once; avoid double-decoding URLs with tokens/spaces
+  const rawUrl = req.nextUrl.searchParams.get("url");
 
-  if (!url) {
+  if (!rawUrl) {
     return NextResponse.json(
       { error: "Missing url parameter" },
-      { status: 400 },
+      { status: 400, headers: CORS_HEADERS },
     );
   }
 
-  const decodedUrl = decodeURIComponent(url);
-
-  if (!isAllowedHost(decodedUrl)) {
-    console.warn("[Stream Proxy] Blocked host:", new URL(decodedUrl).hostname);
-    return NextResponse.json({ error: "Host not allowed" }, { status: 403 });
+  const parsedUrl = parseAndValidateUrl(rawUrl);
+  if (!parsedUrl) {
+    return NextResponse.json(
+      { error: "Invalid or disallowed stream host" },
+      { status: 403, headers: CORS_HEADERS },
+    );
   }
 
-  try {
-    const controller = new AbortController();
-    // Vercel Hobby timeout is 10s, Pro is 60s. 12s is a safe middle ground for the fetch itself.
-    const timeoutId = setTimeout(() => controller.abort(), 12_000);
+  const targetUrl = parsedUrl.toString();
+  const isLikelyManifest =
+    parsedUrl.pathname.toLowerCase().endsWith(".m3u8") ||
+    targetUrl.toLowerCase().includes(".m3u8");
 
-    const upstream = await fetch(decodedUrl, {
+  const controller = new AbortController();
+  const timeoutMs = isLikelyManifest ? 12_000 : 18_000;
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const requestHeaders: Record<string, string> = {
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      Referer: parsedUrl.origin + "/",
+      Origin: parsedUrl.origin,
+      Accept: "*/*",
+    };
+
+    // Forward Range requests for smoother seeking / segment retries
+    const range = req.headers.get("range");
+    if (range) {
+      requestHeaders.Range = range;
+    }
+
+    const upstream = await fetch(targetUrl, {
       signal: controller.signal,
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        Referer: new URL(decodedUrl).origin + "/",
-        Origin: new URL(decodedUrl).origin,
-        Accept: "*/*",
-      },
+      headers: requestHeaders,
       redirect: "follow",
+      cache: "no-store",
     });
 
     clearTimeout(timeoutId);
 
-    if (!upstream.ok) {
+    if (!upstream.ok && upstream.status !== 206) {
       return NextResponse.json(
-        { error: `Upstream error ${upstream.status}` },
-        { status: upstream.status },
+        { error: `Upstream returned ${upstream.status}` },
+        { status: upstream.status, headers: CORS_HEADERS },
       );
     }
 
     const contentType = upstream.headers.get("content-type") || "";
-
-    /* ----------------------------
-       M3U8 HANDLING
-    -----------------------------*/
     const isM3U8 =
-      decodedUrl.includes(".m3u8") ||
-      contentType.includes("mpegurl") ||
-      contentType.includes("x-mpegURL");
+      isLikelyManifest ||
+      contentType.toLowerCase().includes("mpegurl");
 
     if (isM3U8) {
+      // Use final redirected URL as base so relative segment paths resolve properly
+      const baseUrl = upstream.url || targetUrl;
       const text = await upstream.text();
 
       const body = text
-        .split("\n")
-        .map((line) => rewriteM3U8(line, decodedUrl))
+        .split(/\r?\n/)
+        .map((line) => rewriteM3U8(line, baseUrl))
         .join("\n");
 
       return new NextResponse(body, {
+        status: 200,
         headers: {
+          ...CORS_HEADERS,
           "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
-          "Access-Control-Allow-Origin": "*",
           "Cache-Control": "no-cache, no-store, must-revalidate",
           Pragma: "no-cache",
           Expires: "0",
+          "X-Accel-Buffering": "no",
         },
       });
     }
 
-    /* ----------------------------
-       BINARY STREAM (TS, MP4) - Use direct body streaming
-    -----------------------------*/
-    // We pass the upstream body directly to NextResponse to enable true streaming
-    // and avoid Vercel's payload size limits for serverless functions.
+    // Stream binary segments (TS, M4S, MP4, AAC, KEY) directly without buffering in RAM
+    const responseHeaders: Record<string, string> = {
+      ...CORS_HEADERS,
+      "Content-Type": contentType || "video/MP2T",
+      "Cache-Control": "public, max-age=10, s-maxage=10",
+      "X-Accel-Buffering": "no",
+    };
+
+    const contentLength = upstream.headers.get("content-length");
+    if (contentLength) {
+      responseHeaders["Content-Length"] = contentLength;
+    }
+
+    const contentRange = upstream.headers.get("content-range");
+    if (contentRange) {
+      responseHeaders["Content-Range"] = contentRange;
+    }
+
     return new NextResponse(upstream.body, {
-      headers: {
-        "Content-Type": contentType || "video/MP2T",
-        "Access-Control-Allow-Origin": "*",
-        "Cache-Control": "public, max-age=10, s-maxage=10", // Reduce cache for segments to 10s to stay fresh but still cached
-      },
+      status: upstream.status,
+      headers: responseHeaders,
     });
   } catch (err) {
+    clearTimeout(timeoutId);
+
     if (err instanceof Error && err.name === "AbortError") {
       return NextResponse.json(
-        { error: "Upstream timed out" },
-        { status: 504 },
+        { error: "Stream request timed out" },
+        { status: 504, headers: CORS_HEADERS },
       );
     }
 
@@ -179,22 +203,15 @@ export async function GET(req: NextRequest) {
       {
         error: "Stream fetch failed",
         message: err instanceof Error ? err.message : String(err),
-        cause: err instanceof Error && "cause" in err ? err.cause : "unknown",
       },
-      { status: 500 },
+      { status: 502, headers: CORS_HEADERS },
     );
   }
 }
 
-/* ----------------------------
-   CORS PRE-FLIGHT
------------------------------*/
 export async function OPTIONS() {
   return new NextResponse(null, {
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Range",
-    },
+    status: 204,
+    headers: CORS_HEADERS,
   });
 }
